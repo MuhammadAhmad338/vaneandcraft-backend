@@ -1,0 +1,15 @@
+# dependencies
+node_modules
+
+# env files: never commit secrets (MongoDB, JWT, Cloudinary, Safepay, SMTP)
+.env*
+!.env.example
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# misc
+.DS_Store
+coverage
