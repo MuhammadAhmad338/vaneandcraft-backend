@@ -8,7 +8,7 @@ const reviewSchema = new Schema(
     rating: { type: Number, required: true, min: 1, max: 5 },
     title: { type: String, trim: true, maxlength: 120 },
     comment: { type: String, required: true, trim: true, maxlength: 2000 },
-    status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending", index: true },
+    status: { type: String, enum: ["pending", "approved", "rejected"], default: "approved", index: true },
     isVerifiedPurchase: { type: Boolean, default: false },
   },
   { timestamps: true },

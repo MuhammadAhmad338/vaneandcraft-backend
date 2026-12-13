@@ -52,9 +52,11 @@ export async function createReview(req, res) {
     user: req.user.id,
     name: req.user.name,
     isVerifiedPurchase: !!verified,
-    status: "pending",
+    // Reviews go live immediately (transparency). Admins can still hide abusive ones afterwards.
+    status: "approved",
   });
-  res.status(201).json({ review, message: "Thanks! Your review will appear once it has been approved." });
+  await recalcRating(productId);
+  res.status(201).json({ review, message: "Thanks! Your review is now live." });
 }
 
 export async function adminListReviews(req, res) {
