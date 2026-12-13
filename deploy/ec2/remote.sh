@@ -42,12 +42,18 @@ npm ci --omit=dev --no-audit --no-fund
 say "Connecting to the database and creating the admin if missing"
 npm run seed
 
+# Start (or restart) the API first so the website build below gets real catalog data from it.
+say "Starting vc-api"
+pm2 startOrReload "$ROOT/backend/deploy/ec2/ecosystem.config.cjs" --only vc-api --update-env
+for i in $(seq 1 30); do curl -fs http://127.0.0.1:4100/api/health >/dev/null && break; sleep 1; done
+curl -fs http://127.0.0.1:4100/api/health >/dev/null || { pm2 logs vc-api --lines 40 --nostream; die "The API didn't start (log above)."; }
+
 say "Installing frontend packages and building (a few minutes)"
 cd "$ROOT/frontend"
 npm ci --no-audit --no-fund
 BACKEND_URL=http://127.0.0.1:4100 NEXT_PUBLIC_SITE_URL="https://$DOMAIN" NODE_OPTIONS=--max-old-space-size=1536 npm run build
 
-say "Starting vc-api and vc-web with PM2 (other PM2 apps are left alone)"
+say "Starting vc-web (other PM2 apps are left alone)"
 pm2 startOrReload "$ROOT/backend/deploy/ec2/ecosystem.config.cjs" --update-env
 pm2 save
 if ! systemctl list-unit-files 2>/dev/null | grep -q "^pm2-$USER"; then

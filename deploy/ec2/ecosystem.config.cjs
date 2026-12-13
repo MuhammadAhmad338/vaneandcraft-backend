@@ -18,7 +18,9 @@ module.exports = {
       cwd: `${ROOT}/frontend`,
       script: "node_modules/next/dist/bin/next",
       args: "start -H 127.0.0.1 -p 3100",
-      env: { NODE_ENV: "production" },
+      // Server-side catalog fetches read BACKEND_URL at run time (the /api proxy is fixed at build time),
+      // so both must point at this store's API, never at another app's port.
+      env: { NODE_ENV: "production", BACKEND_URL: "http://127.0.0.1:4100" },
       max_memory_restart: "600M",
       time: true,
     },
