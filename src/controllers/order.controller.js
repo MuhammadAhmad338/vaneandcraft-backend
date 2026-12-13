@@ -1,4 +1,5 @@
 import { CartModel, OrderModel, PaymentModel } from "../models/index.js";
+import { notifyNewOrder } from "../services/notification.service.js";
 import { createOrder, updateOrderStatus } from "../services/order.service.js";
 import { ApiError } from "../utils/ApiError.js";
 import { toCsv } from "../utils/csv.js";
@@ -22,6 +23,8 @@ export async function placeOrder(req, res) {
     // Lets guests (and the confirmation page) view this order without logging in.
     accessToken: order.accessToken,
   });
+  // After responding, so the customer never waits on (or fails because of) the alert email.
+  void notifyNewOrder(order);
 }
 
 function buildAdminFilter(q) {

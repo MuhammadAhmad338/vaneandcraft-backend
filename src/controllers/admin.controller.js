@@ -1,7 +1,7 @@
 import { ADMIN_ROLES, permissionsFor } from "../config/permissions.js";
 import { UserModel } from "../models/index.js";
 import { getDashboardStats } from "../services/analytics.service.js";
-import { uploadImage } from "../services/upload.service.js";
+import { UPLOAD_FOLDERS, uploadImage } from "../services/upload.service.js";
 import { ApiError } from "../utils/ApiError.js";
 import { resolveDateRange } from "../utils/dateRange.js";
 
@@ -14,7 +14,7 @@ export async function dashboard(req, res) {
 export async function upload(req, res) {
   const files = req.files ?? [];
   if (!files.length) throw ApiError.badRequest("No images received");
-  const folder = ["products", "categories", "branding"].includes(String(req.query.folder))
+  const folder = UPLOAD_FOLDERS.includes(String(req.query.folder))
     ? String(req.query.folder)
     : "products";
   const uploaded = await Promise.all(files.map((f) => uploadImage(f.buffer, folder)));

@@ -44,9 +44,14 @@ All settings come from `.env` (never committed). `.env.example` lists every vari
 | `JWT_SECRET` | At least 32 random characters: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
 | `CLIENT_URL` | The storefront's URL. Used for CORS, Safepay redirects and password-reset links. |
 | `API_URL` | This API's public URL, used for the Safepay webhook |
-| `CLOUDINARY_*` | Needed for image uploads in the admin. Without it you can still paste image URLs. |
+| `AWS_REGION`, `S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Image uploads in the admin go to this S3 bucket. Without them you can still paste image URLs. See [Image storage (S3)](#image-storage-s3). |
+| `S3_PREFIX` | Folder in the bucket for this store's images. Default `vaneandcraft`. |
+| `S3_PUBLIC_URL` | Optional: serve images from CloudFront or your own domain instead of the bucket URL |
+| `S3_ENDPOINT` | Optional: use an S3-compatible service (Cloudflare R2, DigitalOcean Spaces, MinIO) instead of AWS |
 | `SAFEPAY_*` | `SAFEPAY_ENV` is `sandbox` or `production`. Without keys, checkout offers Cash on Delivery only. |
-| `SMTP_*`, `EMAIL_FROM` | Outgoing email for password resets. Any SMTP account works (Gmail app password, Resend, Brevo, your host); examples are in `.env.example`. Without it, development prints reset links in this terminal and production sends nothing. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Outgoing email (password resets and new-order alerts) through [Resend](https://resend.com). See [Email and order alerts](#email-and-order-alerts). |
+| `ORDER_NOTIFICATION_EMAILS` | Comma-separated addresses that get an email for every new order. Empty = the contact email in Admin → Settings. |
+| `SMTP_*` | Optional alternative to Resend: any SMTP account, used only when `RESEND_API_KEY` is empty. Without either, development prints emails in this terminal and production sends nothing. |
 | `SEED_ADMIN_*` | The first Super Admin account |
 
 ## How orders, stock and payments work
@@ -67,6 +72,57 @@ The integration is in `backend/src/services/safepay.service.js`. It follows Safe
 ### Safepay
 
 The integration is in `src/services/safepay.service.js`. It follows Safepay's documented flow: create a tracker (`/order/v1/init`), redirect to the hosted checkout, then verify with the webhook and the redirect signature. **Check the endpoint paths and signature headers against your Safepay merchant docs and test in sandbox before taking real payments.** Point the dashboard webhook at `{API_URL}/api/payments/safepay/webhook`.
+
+## Image storage (S3)
+
+Images uploaded in the admin (products, categories, logo) are stored at `<S3_PREFIX>/<products|categories|branding>/<year>/<month>/<random id>.<ext>`. The API checks each file's actual bytes, so only real JPEG, PNG, WebP, AVIF and GIF images are accepted (5 MB each). It saves them with long-term cache headers. When a product or category is deleted, or an image is removed from one, the API deletes the file too. It only ever deletes files inside the store's own upload folders.
+
+One-time AWS setup:
+
+1. **Create a bucket** in S3 (this store uses `us-east-1`, US East N. Virginia). Keep "ACLs disabled" (the default).
+2. **Allow public reads of the store's images only.** Under Permissions → Block public access, turn off the two settings about *bucket policies* (leave the two ACL settings on). Then add this bucket policy, with your bucket name:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Sid": "PublicReadStoreImages",
+       "Effect": "Allow",
+       "Principal": "*",
+       "Action": "s3:GetObject",
+       "Resource": "arn:aws:s3:::vaneandcraft-s3-bucket/vaneandcraft/*"
+     }]
+   }
+   ```
+3. **Create an IAM user for the API** that can only add and remove those images, and create an access key for it (put it in `.env`):
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": ["s3:PutObject", "s3:DeleteObject"],
+       "Resource": "arn:aws:s3:::vaneandcraft-s3-bucket/vaneandcraft/*"
+     }]
+   }
+   ```
+   On an AWS host with an IAM role, give the role this policy and leave the keys empty instead.
+4. Set `AWS_REGION` and `S3_BUCKET` in `.env` and restart the API. The startup warning "S3 not configured" disappears.
+
+Images load from `https://YOUR_BUCKET.s3.YOUR_REGION.amazonaws.com/...`, which the frontend allows by default. If you set `S3_PUBLIC_URL` (for example a CloudFront domain), set the frontend's `NEXT_PUBLIC_IMAGE_HOST` to that host. Browsers never upload to S3 directly, so the bucket needs no CORS settings.
+
+## Email and order alerts
+
+The API sends two kinds of email, through Resend when `RESEND_API_KEY` is set (otherwise SMTP):
+
+- **New order** → the store team (`ORDER_NOTIFICATION_EMAILS`, else the contact email in Settings). Sent right after an order is placed, with the customer's name, phone, address, items, total, payment method and a button that opens the order in the admin. Replying goes to the customer. The email is sent after the customer's response, so a slow or failed email never affects the order; failures are logged as `[notify]`.
+- **Password reset** → the customer.
+
+To get order alerts as phone notifications, install the Gmail (or your mail) app on the phone, sign in with a notification address, and turn on notifications for it.
+
+Setting up Resend:
+
+1. Create an account at resend.com and an API key (Sending access is enough). Put it in `RESEND_API_KEY`.
+2. Add your domain at resend.com/domains and create the DNS records it shows. Then set `EMAIL_FROM`, e.g. `"Vane & Craft <orders@yourdomain.pk>"`.
+3. Before the domain is verified you can test with `EMAIL_FROM="Vane & Craft <onboarding@resend.dev>"`, but Resend then delivers only to your own Resend account's email address, so customers won't get reset emails.
 
 ## Passwords and sign-in
 

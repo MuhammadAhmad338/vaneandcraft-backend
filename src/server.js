@@ -1,23 +1,25 @@
 import { connectDB } from "./config/db.js";
-import { env, cloudinaryEnabled, emailEnabled, isProd, safepayEnabled } from "./config/env.js";
+import { env, emailEnabled, emailProvider, isProd, s3Enabled, safepayEnabled } from "./config/env.js";
 import { createApp } from "./app.js";
 import { expireUnpaidOnlineOrders } from "./services/order.service.js";
 
 async function main() {
   await connectDB();
   const app = createApp();
-  app.listen(env.PORT, () => {
-    console.log(`API listening on http://localhost:${env.PORT}/api`);
-    if (!cloudinaryEnabled)
-      console.warn("Cloudinary not configured: image uploads are disabled (image URLs still work).");
+  const onListen = () => {
+    console.log(`API listening on http://${env.HOST ?? "localhost"}:${env.PORT}/api`);
+    if (!s3Enabled) console.warn("S3 not configured: image uploads are disabled (pasted image URLs still work).");
     if (!safepayEnabled) console.warn("Safepay not configured: online payment will be unavailable at checkout.");
-    if (!emailEnabled)
+    if (emailEnabled) console.log(`Email: sending with ${emailProvider === "resend" ? "Resend" : "SMTP"} from ${env.EMAIL_FROM}`);
+    else
       console.warn(
         isProd
-          ? "Email not configured: password reset emails will NOT be sent. Set SMTP_HOST and EMAIL_FROM."
-          : "Email not configured: password reset links will be printed here instead of emailed.",
+          ? "Email not configured: password reset and new-order emails will NOT be sent. Set RESEND_API_KEY and EMAIL_FROM."
+          : "Email not configured: emails (password reset, new orders) will be printed here instead of sent.",
       );
-  });
+  };
+  if (env.HOST) app.listen(env.PORT, env.HOST, onListen);
+  else app.listen(env.PORT, onListen);
 
   // Release stock held by abandoned online-payment orders.
   setInterval(() => {
