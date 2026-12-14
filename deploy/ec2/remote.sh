@@ -14,9 +14,15 @@ command -v nginx >/dev/null || die "Nginx isn't installed. Something else serves
 command -v node >/dev/null || die "Node.js isn't installed. Install Node 20.9+ (e.g. with nvm) and rerun."
 node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>20||(a===20&&b>=9)?0:1)' \
   || die "Node $(node -v) is too old (need 20.9+). It's shared with your other app, so upgrade it yourself or use nvm, then rerun."
-for p in 3100 4100; do
-  if sudo ss -ltnp "sport = :$p" | grep -q LISTEN && ! sudo ss -ltnp "sport = :$p" | grep -q node; then
-    die "Port $p is already used by another program. Change it in ecosystem.config.cjs and nginx-site.conf.template."
+# Ports must be free, or already held by this store's own PM2 processes (on a redeploy).
+for pair in 3100:vc-web 4100:vc-api; do
+  port=${pair%%:*}; app=${pair#*:}
+  holder=$(sudo ss -ltnpH "sport = :$port" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
+  [ -z "$holder" ] && continue
+  own=$(pm2 pid "$app" 2>/dev/null | tail -1)
+  parent=$(ps -o ppid= -p "$holder" | tr -d ' ')
+  if [ "$holder" != "$own" ] && [ "$parent" != "$own" ]; then
+    die "Port $port is already used by another program ($(ps -o comm= -p "$holder")). Change it in ecosystem.config.cjs and nginx-site.conf.template."
   fi
 done
 echo "Node $(node -v), $(nginx -v 2>&1)"
