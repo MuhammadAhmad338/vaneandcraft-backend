@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs ON the EC2 server (deploy.sh calls it). Installs/updates Vane & Craft in ~/vaneandcraft
-# without touching other apps: own folder, own PM2 processes (vc-api, vc-web), ports 3100/4100 on
+# Runs ON the EC2 server (deploy.sh calls it, after uploading the API source and the website, which
+# is built on the Mac). Installs/updates Vane & Craft in ~/vaneandcraft without touching other apps: own folder, own PM2 processes (vc-api, vc-web), ports 3100/4100 on
 # 127.0.0.1 only, and an Nginx site that answers only for $DOMAIN.
 set -euo pipefail
 DOMAIN="${1:?usage: remote.sh <domain> [email-for-https]}"
@@ -26,35 +26,25 @@ if ! command -v pm2 >/dev/null; then
   npm install -g pm2 2>/dev/null || sudo npm install -g pm2
 fi
 
-# Building Next.js needs ~1.5 GB of memory. Add swap on small servers so the build can't starve the other app.
-mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
-if [ "$mem_kb" -lt 2600000 ] && [ "$(swapon --show | wc -l)" -eq 0 ]; then
-  say "Adding 2 GB swap (server has $((mem_kb/1024)) MB RAM and no swap)"
-  sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile >/dev/null && sudo swapon /swapfile
-  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
-fi
-
 say "Installing backend packages"
 cd "$ROOT/backend"
 [ -f .env ] || die "backend/.env is missing on the server."
 chmod 600 .env
 npm ci --omit=dev --no-audit --no-fund
+npm cache clean --force >/dev/null 2>&1 || true
 say "Connecting to the database and creating the admin if missing"
 npm run seed
 
-# Start (or restart) the API first so the website build below gets real catalog data from it.
+# API first, so the website can load the catalog as soon as it starts.
 say "Starting vc-api"
 pm2 startOrReload "$ROOT/backend/deploy/ec2/ecosystem.config.cjs" --only vc-api --update-env
 for i in $(seq 1 30); do curl -fs http://127.0.0.1:4100/api/health >/dev/null && break; sleep 1; done
 curl -fs http://127.0.0.1:4100/api/health >/dev/null || { pm2 logs vc-api --lines 40 --nostream; die "The API didn't start (log above)."; }
 
-say "Installing frontend packages and building (a few minutes)"
-cd "$ROOT/frontend"
-npm ci --no-audit --no-fund
-BACKEND_URL=http://127.0.0.1:4100 NEXT_PUBLIC_SITE_URL="https://$DOMAIN" NODE_OPTIONS=--max-old-space-size=1536 npm run build
+[ -f "$ROOT/frontend/server.js" ] || die "The website bundle is missing (frontend/server.js). Run deploy.sh from your Mac."
 
 say "Starting vc-web (other PM2 apps are left alone)"
-pm2 startOrReload "$ROOT/backend/deploy/ec2/ecosystem.config.cjs" --update-env
+pm2 startOrReload "$ROOT/backend/deploy/ec2/ecosystem.config.cjs" --only vc-web --update-env
 pm2 save
 if ! systemctl list-unit-files 2>/dev/null | grep -q "^pm2-$USER"; then
   sudo env PATH="$PATH" "$(command -v pm2)" startup systemd -u "$USER" --hp "$HOME" >/dev/null

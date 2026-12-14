@@ -10,18 +10,19 @@ module.exports = {
       script: "src/server.js",
       node_args: "--env-file=.env",
       env: { NODE_ENV: "production", HOST: "127.0.0.1", PORT: "4100" },
-      max_memory_restart: "400M",
+      max_memory_restart: "300M",
       time: true,
     },
     {
+      // The website is built on your Mac (Next.js standalone output) and uploaded ready to run.
       name: "vc-web",
       cwd: `${ROOT}/frontend`,
-      script: "node_modules/next/dist/bin/next",
-      args: "start -H 127.0.0.1 -p 3100",
-      // Server-side catalog fetches read BACKEND_URL at run time (the /api proxy is fixed at build time),
-      // so both must point at this store's API, never at another app's port.
-      env: { NODE_ENV: "production", BACKEND_URL: "http://127.0.0.1:4100" },
-      max_memory_restart: "600M",
+      script: "server.js",
+      // Server-side catalog fetches read BACKEND_URL at run time (the /api proxy was fixed at build time);
+      // both point at this store's API, never at another app's port.
+      env: { NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: "3100", BACKEND_URL: "http://127.0.0.1:4100" },
+      node_args: "--max-old-space-size=256",
+      max_memory_restart: "350M",
       time: true,
     },
   ],
